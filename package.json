@@ -1,0 +1,15 @@
+{
+  "name": "@dhee_ai/bundle-indhic-elevenlabs",
+  "version": "0.1.0",
+  "description": "Dhee bundle that creates one single-speaker Hindi dubbed and Whisper-captioned video using ElevenLabs TTS.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["dhee-bundle"],
+  "dhee": { "bundles": "." },
+  "files": ["bundle.json", "inputs", "workflows", "README.md", "LICENSE"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": { "node": ">=20.0.0" },
+  "publishConfig": { "access": "public" }
+}

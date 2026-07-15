@@ -1,0 +1,246 @@
+{
+  "id": "indhic_elevenlabs",
+  "version": "0.1.0",
+  "license": "MIT",
+  "displayName": "Indhic ElevenLabs",
+  "summary": "Create one single-speaker Hindi dubbed video from an authorized local source video using Whisper, translation, ElevenLabs TTS, muxing, and Whisper captions.",
+  "techLine": "LOCAL MP4 · WHISPER ASR · SINGLE-SPEAKER HINDI TRANSLATION · ELEVENLABS TTS · TIMED DUB MUX · WHISPER CAPTIONS",
+  "engineCompat": ">=0.1.0",
+  "description": "Takes an authorized local single-speaker source video, creates a Hindi localization plan with source timings, generates one consistent ElevenLabs Hindi TTS voice for each translated segment, replaces the original audio with the timed Hindi dub, and burns captions generated from the final dubbed video using Whisper.",
+  "dependencies": {
+    "runners": {
+      "video.transcribe_translate": ">=0.5.1",
+      "video.localization_extract": ">=0.1.0",
+      "elevenlabs.tts": ">=0.1.0",
+      "video.dub_mux": ">=0.4.0",
+      "cv.captions": ">=0.4.0"
+    },
+    "runnerPackages": {
+      "video.transcribe_translate": "@dhee_ai/runner-video-localization",
+      "video.localization_extract": "@dhee_ai/runner-video-localization",
+      "elevenlabs.tts": "@dhee_ai/runner-elevenlabs-tts",
+      "video.dub_mux": "@dhee_ai/runner-video-localization",
+      "cv.captions": "@dhee_ai/runner-captions"
+    }
+  },
+  "inputs": [
+    {
+      "id": "source_video",
+      "kind": "file",
+      "path": "inputs/source.mp4",
+      "required": true,
+      "label": "Authorized single-speaker source video"
+    },
+    {
+      "id": "elevenlabs_voice",
+      "kind": "project",
+      "field": "elevenlabs_voice",
+      "default": "cgSgspJ2msm6clMCkdW9",
+      "label": "ElevenLabs voice",
+      "control": "text"
+    }
+  ],
+  "goal": "final_video",
+  "nodes": [
+    {
+      "id": "localization_plan",
+      "displayName": "Single-Speaker Hindi Plan",
+      "kind": "stage",
+      "inputs": [
+        {
+          "from": "source_video",
+          "usage": "input"
+        }
+      ],
+      "outputs": {
+        "format": "json",
+        "pattern": "plans/hindi_localization.json"
+      },
+      "runner": {
+        "tool": "video.transcribe_translate",
+        "config": {
+          "sourceVideoInput": "source_video",
+          "outputPath": "plans/hindi_localization.json",
+          "maxSpeakers": 1,
+          "localizationChunkSize": 4,
+          "sourceSegmentGroupSize": 2,
+          "sourceSegmentMaxDurationSeconds": 8,
+          "localizationLlmTimeoutMs": 90000,
+          "targetLanguages": [
+            {
+              "id": "hi",
+              "code": "hi",
+              "name": "Hindi",
+              "ttsLanguage": "Hindi",
+              "captionLanguage": "hi"
+            }
+          ]
+        }
+      },
+      "headlineField": "sourceTranscript",
+      "displayCapability": "localization.plan"
+    },
+    {
+      "id": "language_plan",
+      "displayName": "Hindi Language Plan",
+      "kind": "collection",
+      "itemSource": "localization_plan",
+      "itemKey": "languages",
+      "inputs": [
+        {
+          "from": "localization_plan",
+          "usage": "input"
+        }
+      ],
+      "outputs": {
+        "format": "json",
+        "pattern": "plans/languages/{{item_id}}.json"
+      },
+      "runner": {
+        "tool": "video.localization_extract",
+        "config": {
+          "mode": "language_plan",
+          "localizationPlanInput": "localization_plan",
+          "outputPath": "plans/languages/{{item_id}}.json"
+        }
+      },
+      "displayCapability": "localization.language.plan"
+    },
+    {
+      "id": "segment_script",
+      "displayName": "Hindi Segment Scripts",
+      "kind": "collection",
+      "itemSource": "localization_plan",
+      "itemKey": "localizedSegments",
+      "inputs": [
+        {
+          "from": "localization_plan",
+          "usage": "input"
+        }
+      ],
+      "outputs": {
+        "format": "json",
+        "pattern": "scripts/segments/{{item_id}}.json"
+      },
+      "runner": {
+        "tool": "video.localization_extract",
+        "config": {
+          "mode": "segment_script",
+          "localizationPlanInput": "localization_plan",
+          "outputPath": "scripts/segments/{{item_id}}.json"
+        }
+      },
+      "displayCapability": "localization.segment.script"
+    },
+    {
+      "id": "hindi_segment_audio",
+      "displayName": "ElevenLabs Hindi Segment Audio",
+      "kind": "collection",
+      "itemSource": "segment_script",
+      "inputs": [
+        {
+          "from": "segment_script",
+          "usage": "input",
+          "scope": "matching"
+        },
+        {
+          "from": "elevenlabs_voice",
+          "usage": "context"
+        }
+      ],
+      "outputs": {
+        "format": "audio",
+        "pattern": "assets/audio/hindi/{{item_id}}.mp3"
+      },
+      "runner": {
+        "tool": "elevenlabs.tts",
+        "config": {
+          "outputPath": "assets/audio/hindi/{{item_id}}.mp3",
+          "textInput": "segment_script",
+          "textInputField": "localizedText",
+          "voiceInput": "elevenlabs_voice",
+          "maxDurationSeconds": 180,
+          "modelId": "eleven_multilingual_v2",
+          "outputFormat": "mp3_44100_128",
+          "stability": 0.5,
+          "similarityBoost": 0.75,
+          "useSpeakerBoost": false,
+          "style": 0
+        }
+      },
+      "displayCapability": "localization.audio.hindi"
+    },
+    {
+      "id": "dubbed_video",
+      "displayName": "Hindi Dubbed Video",
+      "kind": "stage",
+      "inputs": [
+        {
+          "from": "source_video",
+          "usage": "input"
+        },
+        {
+          "from": "language_plan",
+          "usage": "input",
+          "scope": "matching"
+        },
+        {
+          "from": "hindi_segment_audio",
+          "usage": "input",
+          "scope": "all"
+        }
+      ],
+      "outputs": {
+        "format": "video",
+        "pattern": "assets/videos/dubbed/hindi_dubbed.mp4"
+      },
+      "runner": {
+        "tool": "video.dub_mux",
+        "config": {
+          "videoInput": "source_video",
+          "audioInput": "hindi_segment_audio",
+          "localizationPlanInput": "language_plan",
+          "outputPath": "assets/videos/dubbed/hindi_dubbed.mp4",
+          "maxSegmentTempoRatio": 1.5,
+          "loudnessTargetI": -16,
+          "loudnessTruePeak": -1.5,
+          "loudnessLRA": 8
+        }
+      },
+      "displayCapability": "video.hindi_dubbed"
+    },
+    {
+      "id": "final_video",
+      "displayName": "Whisper Captioned Hindi Dub",
+      "kind": "stage",
+      "inputs": [
+        {
+          "from": "dubbed_video",
+          "usage": "input"
+        }
+      ],
+      "outputs": {
+        "format": "video",
+        "pattern": "assets/videos/final/hindi_dubbed_captioned.mp4"
+      },
+      "runner": {
+        "tool": "cv.captions",
+        "config": {
+          "outputPath": "assets/videos/final/hindi_dubbed_captioned.mp4",
+          "videoInput": "dubbed_video",
+          "asrEngine": "whisper",
+          "model": "small",
+          "language": "hi",
+          "translate_to": "",
+          "font": "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+          "accent": "FFB000",
+          "maxWords": 5,
+          "posFrac": 0.86,
+          "fontFrac": 0.058,
+          "fps": 24
+        }
+      },
+      "displayCapability": "final.video"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "208": {
+    "class_type": "ElevenLabsTextToSpeech",
+    "inputs": {
+      "voice": "o6qTxWUeRyzRYZyUNDVJ",
+      "text": "Hindi narration goes here.",
+      "stability": 0.5,
+      "apply_text_normalization": "auto",
+      "model": "eleven_multilingual_v2",
+      "model.speed": 1,
+      "model.similarity_boost": 0.75,
+      "model.use_speaker_boost": false,
+      "model.style": 0,
+      "language_code": "hi",
+      "seed": 1,
+      "output_format": "mp3_44100_192"
+    },
+    "_meta": { "title": "ElevenLabs Hindi Text to Speech" }
+  },
+  "215": {
+    "class_type": "SaveAudioMP3",
+    "inputs": {
+      "audio": ["208", 0],
+      "filename_prefix": "audio/elevenlabs_hindi_tts",
+      "quality": "V0"
+    },
+    "_meta": { "title": "Save ElevenLabs Hindi MP3" }
+  }
+}
