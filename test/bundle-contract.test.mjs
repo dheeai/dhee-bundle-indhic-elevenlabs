@@ -15,16 +15,16 @@ test('indhic_elevenlabs declares a new package identity and local source input',
   assert.equal(bundle.inputs.find((input) => input.id === 'source_video').path, 'inputs/source.mp4');
   assert.equal(bundle.inputs.find((input) => input.id === 'elevenlabs_voice').default, 'cgSgspJ2msm6clMCkdW9');
   assert.equal(serialized.includes('indic_video_localizer'), false);
-  assert.match(bundle.summary, /single-speaker Hindi/i);
+  assert.match(bundle.summary, /Hindi, Malayalam, Telugu, and Kannada/i);
 });
 
-test('indhic_elevenlabs wires a single-speaker Hindi dubbing pipeline', () => {
+test('indhic_elevenlabs wires a single-speaker Indic dubbing pipeline', () => {
   const nodeIds = bundle.nodes.map((node) => node.id);
   assert.deepEqual(nodeIds, [
     'localization_plan',
     'language_plan',
     'segment_script',
-    'hindi_segment_audio',
+    'localized_audio',
     'dubbed_video',
     'final_video',
   ]);
@@ -34,12 +34,16 @@ test('indhic_elevenlabs wires a single-speaker Hindi dubbing pipeline', () => {
   assert.equal(bundle.nodes.find((node) => node.id === 'localization_plan').runner.tool, 'video.transcribe_translate');
   assert.equal(bundle.nodes.find((node) => node.id === 'language_plan').runner.tool, 'video.localization_extract');
   assert.equal(bundle.nodes.find((node) => node.id === 'segment_script').runner.tool, 'video.localization_extract');
-  assert.equal(bundle.nodes.find((node) => node.id === 'hindi_segment_audio').runner.tool, 'elevenlabs.tts');
-  assert.equal(bundle.nodes.find((node) => node.id === 'dubbed_video').runner.config.audioInput, 'hindi_segment_audio');
+  assert.equal(bundle.nodes.find((node) => node.id === 'localized_audio').runner.tool, 'elevenlabs.tts');
+  assert.equal(bundle.nodes.find((node) => node.id === 'dubbed_video').kind, 'collection');
+  assert.equal(bundle.nodes.find((node) => node.id === 'dubbed_video').itemSource, 'language_plan');
+  assert.equal(bundle.nodes.find((node) => node.id === 'dubbed_video').runner.config.audioInput, 'localized_audio');
+  assert.equal(bundle.nodes.find((node) => node.id === 'final_video').kind, 'collection');
+  assert.equal(bundle.nodes.find((node) => node.id === 'final_video').itemSource, 'dubbed_video');
 });
 
 test('indhic_elevenlabs uses direct ElevenLabs API settings', () => {
-  const ttsNode = bundle.nodes.find((node) => node.id === 'hindi_segment_audio');
+  const ttsNode = bundle.nodes.find((node) => node.id === 'localized_audio');
   assert.equal(ttsNode.runner.config.textInput, 'segment_script');
   assert.equal(ttsNode.runner.config.textInputField, 'localizedText');
   assert.equal(ttsNode.runner.config.voiceInput, 'elevenlabs_voice');
@@ -53,22 +57,29 @@ test('indhic_elevenlabs uses direct ElevenLabs API settings', () => {
   assert.equal(Object.hasOwn(ttsNode.runner.config, 'dynamicFields'), false);
 });
 
-test('indhic_elevenlabs targets Hindi only and captions with Whisper', () => {
+test('indhic_elevenlabs targets four Indic languages and captions with Whisper', () => {
   const localizationNode = bundle.nodes.find((node) => node.id === 'localization_plan');
   assert.equal(localizationNode.runner.config.maxSpeakers, 1);
-  assert.equal(localizationNode.runner.config.localizationChunkSize, 4);
+  assert.equal(localizationNode.runner.config.localizationChunkSize, 1);
+  assert.equal(localizationNode.runner.config.localizationAttempts, 4);
   assert.equal(localizationNode.runner.config.sourceSegmentGroupSize, 2);
   assert.equal(localizationNode.runner.config.sourceSegmentMaxDurationSeconds, 8);
-  assert.deepEqual(localizationNode.runner.config.targetLanguages.map((language) => language.code), ['hi']);
+  assert.deepEqual(localizationNode.runner.config.targetLanguages.map((language) => language.code), ['hi', 'ml', 'te', 'kn']);
 
   const dubbedNode = bundle.nodes.find((node) => node.id === 'dubbed_video');
-  assert.equal(dubbedNode.outputs.pattern, 'assets/videos/dubbed/hindi_dubbed.mp4');
+  assert.equal(dubbedNode.outputs.pattern, 'assets/videos/dubbed/{{item_id}}.mp4');
   const finalNode = bundle.nodes.find((node) => node.id === 'final_video');
-  assert.equal(finalNode.kind, 'stage');
-  assert.equal(finalNode.outputs.pattern, 'assets/videos/final/hindi_dubbed_captioned.mp4');
+  assert.equal(finalNode.kind, 'collection');
+  assert.equal(finalNode.outputs.pattern, 'assets/videos/final/{{item_id}}_captioned.mp4');
   assert.equal(finalNode.runner.config.asrEngine, 'whisper');
-  assert.equal(Object.hasOwn(finalNode.runner.config, 'canonicalTextInput'), false);
-  assert.equal(Object.hasOwn(finalNode.runner.config, 'canonicalTextFields'), false);
+  assert.equal(finalNode.runner.config.canonicalTextInput, 'language_plan');
+  assert.deepEqual(finalNode.runner.config.canonicalTextFields, ['segments.*.localizedText']);
+  assert.deepEqual(['hi', 'ml', 'te', 'kn'].map((code) => finalNode.outputs.pattern.replace('{{item_id}}', code)), [
+    'assets/videos/final/hi_captioned.mp4',
+    'assets/videos/final/ml_captioned.mp4',
+    'assets/videos/final/te_captioned.mp4',
+    'assets/videos/final/kn_captioned.mp4',
+  ]);
 });
 
 test('indhic_elevenlabs declares every external runner package', () => {
